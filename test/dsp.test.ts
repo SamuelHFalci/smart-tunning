@@ -161,3 +161,30 @@ describe('equalizar afinadores', () => {
     });
   });
 });
+
+describe('leitura estável perto do parafuso', () => {
+  it('mesma nota em batidas com modos de volume parecido', () => {
+    const an = new DrumAnalyzer(SR);
+    const r = rng(42);
+    const f = 160; // tom 12"
+    const readings: number[] = [];
+    for (let k = 0; k < 12; k++) {
+      // cada batida acerta um ponto um pouco diferente: volumes dos modos variam
+      const amps = [0.05 + r.u() * 0.2, 0.6 + r.u() * 0.4, 0.6 + r.u() * 0.4, 0.5 + r.u() * 0.5, 0.3 + r.u() * 0.4, 0.2 + r.u() * 0.3];
+      const sig = drum(f, { dur: 0.8, amps, taus: [0.05, 0.25, 0.2, 0.18, 0.1, 0.08], glide: 0.01, noise: 0.004, seed: 100 + k });
+      const h = detect(sig, 0.45)[0];
+      readings.push(an.analyze(h.samples, h.onset, { mode: 'lug', range: [140 * 0.9, 235 * 1.8] })!.pitch);
+    }
+    const spread = centsBetween(Math.max(...readings), Math.min(...readings));
+    expect(spread).toBeLessThan(10);
+  });
+
+  it('stableReading só confirma quando duas batidas concordam', async () => {
+    const { stableReading } = await import('../src/dsp/stable');
+    expect(stableReading([200])!.stable).toBe(false);
+    expect(stableReading([200, 260])!.stable).toBe(false);
+    const r = stableReading([200, 260, 201])!;
+    expect(r.stable).toBe(true);
+    expect(Math.abs(r.value - 200.5)).toBeLessThan(1);
+  });
+});

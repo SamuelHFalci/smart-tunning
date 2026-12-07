@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { centsBetween, fmtHz } from '../dsp/notes';
-import { defaultLugs } from '../model/drums';
+import { defaultLugs, drumRange } from '../model/drums';
+import { stableReading } from '../dsp/stable';
 import { minRmsFor } from '../model/store';
 import { DrumChips, selectedDrum, Spectrum, TabProps } from './common';
 
@@ -14,6 +15,7 @@ export function LugTab({ settings, update, hit, configure, listening }: TabProps
   const [count, setCount] = useState(drum ? defaultLugs(drum) : 6);
   const [pitches, setPitches] = useState<(number | null)[]>(() => Array(count).fill(null));
   const [current, setCurrent] = useState(0);
+  const [pending, setPending] = useState<number[]>([]);
 
   const measured = pitches.filter((p): p is number => p !== null);
   const ref = median(measured);
@@ -21,6 +23,7 @@ export function LugTab({ settings, update, hit, configure, listening }: TabProps
   const reset = (n = count) => {
     setPitches(Array(n).fill(null));
     setCurrent(0);
+    setPending([]);
   };
 
   useEffect(() => {
@@ -32,19 +35,28 @@ export function LugTab({ settings, update, hit, configure, listening }: TabProps
   }, [drum?.id]);
 
   useEffect(() => {
-    configure({ mode: 'lug', reference: ref, minRms: minRmsFor(settings.sensitivity) });
+    if (!drum) return;
+    const [lo, hi] = drumRange(drum);
+    configure({ mode: 'lug', range: [lo * 0.9, hi * 1.8], reference: ref, minRms: minRmsFor(settings.sensitivity) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ref, settings.sensitivity]);
+  }, [ref, settings.sensitivity, drum?.id, drum?.size]);
 
-  // Cada batida nova vai para o afinador selecionado e avança para o próximo.
+  // Só grava o ponto quando duas batidas concordam; aí avança para o próximo.
   useEffect(() => {
     if (!hit || hit.result.mode !== 'lug') return;
-    setPitches((prev) => {
-      const next = [...prev];
-      next[current] = hit.result.pitch;
-      return next;
-    });
-    setCurrent((c) => (c + 1) % count);
+    const buf = [...pending, hit.result.pitch];
+    const r = stableReading(buf);
+    if (r?.stable) {
+      setPitches((prev) => {
+        const next = [...prev];
+        next[current] = r.value;
+        return next;
+      });
+      setCurrent((c) => (c + 1) % count);
+      setPending([]);
+    } else {
+      setPending(buf.slice(-3));
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hit?.seq]);
 
@@ -84,7 +96,7 @@ export function LugTab({ settings, update, hit, configure, listening }: TabProps
           const lx = size / 2 + (R - 38) * Math.cos(a);
           const ly = size / 2 + (R - 38) * Math.sin(a);
           return (
-            <g key={i} onClick={() => setCurrent(i)} className="lug">
+            <g key={i} onClick={() => { setCurrent(i); setPending([]); }} className="lug">
               <circle cx={x} cy={y} r={20} className={`dot ${state} ${i === current ? 'current' : ''}`} />
               <text x={x} y={y + 5} className="num">{i + 1}</text>
               {c !== null && (
@@ -99,13 +111,13 @@ export function LugTab({ settings, update, hit, configure, listening }: TabProps
           {listening ? `Ponto ${current + 1}` : 'Parado'}
         </text>
         <text x={size / 2} y={size / 2 + 16} className="center">
-          {ref ? `referência ${fmtHz(ref)}` : 'bata perto do parafuso'}
+          {pending.length ? 'bata de novo para confirmar' : ref ? `referência ${fmtHz(ref)}` : 'bata perto do parafuso'}
         </text>
       </svg>
 
       <div className={`card ${done && spread !== null && spread <= tol * 2 ? 'ok' : ''}`}>
         {spread === null
-          ? 'Bata de leve com a baqueta a ~3 cm de cada parafuso, seguindo a numeração. Toque num ponto para medir de novo.'
+          ? 'Bata de leve com a baqueta a ~3 cm de cada parafuso, seguindo a numeração. O ponto só é aceito quando duas batidas seguidas concordam. Toque num ponto para medir de novo.'
           : done && spread <= tol * 2
             ? `Pele uniforme ✓ (diferença máxima de ${Math.round(spread)} cents). Agora ajuste a nota na aba Afinar, girando todos os parafusos por igual.`
             : `Diferença entre o mais agudo e o mais grave: ${Math.round(spread)} cents. Vermelho/− = aperte, azul/+ = afrouxe, em pequenos giros, e meça de novo.`}

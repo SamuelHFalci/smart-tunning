@@ -72,10 +72,19 @@ export class DrumAnalyzer {
       pitch = cands.reduce((a, b) => (b.freq < a.freq ? b : a)).freq;
       pitch = this.checkEarlyFundamental(x, onset, pitch, fmin, fmax, opts.range);
     } else {
-      pitch = peaks[0].freq;
+      // Perto do parafuso vários modos soam com volume parecido, e "o mais forte"
+      // muda a cada batida. Regra estável: o pico mais grave relevante na faixa.
+      let cands = peaks.filter((p) => p.db >= top - 12);
+      if (opts.range) {
+        const [lo, hi] = opts.range;
+        const inRange = cands.filter((p) => p.freq >= lo * 0.8 && p.freq <= hi * 1.25);
+        if (inRange.length) cands = inRange;
+      }
+      pitch = cands.reduce((a, b) => (b.freq < a.freq ? b : a)).freq;
+      // Depois do primeiro ponto medido, segue o mesmo modo nos outros pontos.
       const ref = opts.reference;
       if (ref) {
-        const near = peaks.filter((p) => Math.abs(p.freq / ref - 1) < 0.15 && p.db >= top - 6);
+        const near = peaks.filter((p) => Math.abs(p.freq / ref - 1) < 0.08 && p.db >= top - 20);
         if (near.length) {
           pitch = near.reduce((a, b) => (Math.abs(b.freq - ref) < Math.abs(a.freq - ref) ? b : a)).freq;
         }

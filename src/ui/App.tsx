@@ -20,6 +20,7 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [hit, setHit] = useState<Hit | null>(null);
   const [level, setLevel] = useState(0);
+  const [captures, setCaptures] = useState(0);
   const mic = useRef(new Mic());
 
   useEffect(() => {
@@ -27,6 +28,7 @@ export function App() {
     let seq = 0;
     m.onResult = (result) => setHit({ seq: ++seq, result });
     m.onLevel = (p) => setLevel((prev) => Math.max(p, prev * 0.85));
+    m.onCapture = setCaptures;
     const onHide = () => {
       if (document.hidden && m.running) {
         m.stop();
@@ -69,6 +71,27 @@ export function App() {
     }
   };
 
+  const exportDiag = async () => {
+    const blob = mic.current.diagnosticWav();
+    if (!blob) return;
+    const name = `diagnostico-afinador-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.wav`;
+    const file = new File([blob], name, { type: 'audio/wav' });
+    try {
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], title: 'Diagnóstico do afinador' });
+        return;
+      }
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') return;
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  };
+
   const db = level > 0 ? 20 * Math.log10(level) : -60;
   const meter = Math.max(0, Math.min(1, (db + 60) / 60));
 
@@ -91,7 +114,10 @@ export function App() {
         {tab === 'lug' && (
           <LugTab settings={settings} update={update} hit={hit} configure={configure} listening={listening} />
         )}
-        {tab === 'kit' && <KitTab settings={settings} update={update} />}
+        {tab === 'kit' && (
+          <KitTab settings={settings} update={update} captures={captures} onExport={exportDiag}
+            onClearCaptures={() => mic.current.clearCaptures()} />
+        )}
       </main>
 
       <nav>

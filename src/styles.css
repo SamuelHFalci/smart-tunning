@@ -56,6 +56,8 @@ nav button.active span { filter: none; opacity: 1; }
 .note { font-size: 72px; font-weight: 800; line-height: 1; letter-spacing: -2px; }
 .hz { color: var(--muted); margin: 4px 0 14px; min-height: 1.2em; }
 .status { margin-top: 12px; font-size: 20px; font-weight: 700; color: var(--muted); }
+.note.dim { opacity: .35; }
+.status.wait { color: var(--accent); font-size: 16px; }
 .status.ok { color: var(--ok); } .status.low { color: var(--low); } .status.high { color: var(--high); }
 
 .gauge { position: relative; height: 34px; background: var(--card); border-radius: 10px; margin: 0 4px; }

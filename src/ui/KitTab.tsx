@@ -8,9 +8,12 @@ import { Settings, targetFor } from '../model/store';
 interface Props {
   settings: Settings;
   update: (p: Partial<Settings>) => void;
+  captures: number;
+  onExport: () => void;
+  onClearCaptures: () => void;
 }
 
-export function KitTab({ settings: s, update }: Props) {
+export function KitTab({ settings: s, update, captures, onExport, onClearCaptures }: Props) {
   const preset = presetById(s.presetId);
   const groups = [...new Set(PRESETS.map((p) => p.group))];
 
@@ -92,6 +95,18 @@ export function KitTab({ settings: s, update }: Props) {
           Apagar minhas afinações salvas (★)
         </button>
       )}
+      <h2>Diagnóstico</h2>
+      <p className="hint">
+        Se a leitura estiver estranha: limpe, faça umas 10 batidas (anote o que fez em cada uma) e envie o
+        arquivo. Ele contém só o som das últimas batidas, para ajustar o detector à sua bateria.
+      </p>
+      <div className="row">
+        <span>{captures} {captures === 1 ? 'batida gravada' : 'batidas gravadas'} (máx. 15)</span>
+        <button className="link" onClick={onClearCaptures} disabled={!captures}>limpar</button>
+      </div>
+      <button className="secondary" onClick={onExport} disabled={!captures}>
+        Enviar gravação de diagnóstico (WAV)
+      </button>
       <p className="hint">
         As faixas de cada peça são pontos de partida aproximados. Peles, cascos e salas mudam o som:
         quando achar uma afinação que te agrada, salve com “minha afinação” na aba Afinar.

@@ -26,6 +26,11 @@ export interface MicConfig extends AnalyzeOptions {
 export class Mic {
   onResult: (r: AnalysisResult) => void = () => {};
   onLevel: (peak: number) => void = () => {};
+  onCapture: (count: number) => void = () => {};
+
+  /** Últimas batidas cruas, para o diagnóstico. */
+  private captures: Float32Array[] = [];
+  private sampleRate = 48000;
 
   private ctx?: AudioContext;
   private stream?: MediaStream;
@@ -63,6 +68,7 @@ export class Mic {
 
     const src = ctx.createMediaStreamSource(this.stream);
     const node = new AudioWorkletNode(ctx, 'capture', { numberOfInputs: 1, numberOfOutputs: 0 });
+    this.sampleRate = ctx.sampleRate;
     this.detector = new HitDetector(ctx.sampleRate);
     this.apply(this.detector);
     this.analyzer = new DrumAnalyzer(ctx.sampleRate);
@@ -86,8 +92,41 @@ export class Mic {
     this.onLevel(peak);
     if (!this.detector || !this.analyzer) return;
     for (const hit of this.detector.feed(block)) {
+      this.captures.push(hit.samples);
+      if (this.captures.length > 15) this.captures.shift();
+      this.onCapture(this.captures.length);
       const r = this.analyzer.analyze(hit.samples, hit.onset, this.config);
       if (r) this.onResult(r);
     }
+  }
+
+  get captureCount() {
+    return this.captures.length;
+  }
+
+  /** WAV mono 16 bits com as últimas batidas, separadas por 0,3 s de silêncio. */
+  diagnosticWav(): Blob | null {
+    if (!this.captures.length) return null;
+    const gap = Math.round(0.3 * this.sampleRate);
+    const total = this.captures.reduce((n, c) => n + c.length + gap, 0);
+    const buf = new ArrayBuffer(44 + total * 2);
+    const v = new DataView(buf);
+    const str = (o: number, t: string) => [...t].forEach((ch, i) => v.setUint8(o + i, ch.charCodeAt(0)));
+    str(0, 'RIFF'); v.setUint32(4, 36 + total * 2, true); str(8, 'WAVE');
+    str(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, this.sampleRate, true); v.setUint32(28, this.sampleRate * 2, true);
+    v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+    str(36, 'data'); v.setUint32(40, total * 2, true);
+    let o = 44;
+    for (const c of this.captures) {
+      for (let i = 0; i < c.length; i++, o += 2) v.setInt16(o, Math.max(-1, Math.min(1, c[i])) * 32767, true);
+      o += gap * 2;
+    }
+    return new Blob([buf], { type: 'audio/wav' });
+  }
+
+  clearCaptures() {
+    this.captures = [];
+    this.onCapture(0);
   }
 }

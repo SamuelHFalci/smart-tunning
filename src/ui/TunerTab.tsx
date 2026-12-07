@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { centsBetween, fmtHz, noteName } from '../dsp/notes';
+import { stableReading } from '../dsp/stable';
 import { HEAD_LABEL, HeadSide } from '../model/drums';
 import { presetById } from '../model/presets';
 import { customKey, minRmsFor, searchRange, targetFor } from '../model/store';
@@ -10,6 +11,13 @@ export function TunerTab({ settings, update, hit, configure, listening }: TabPro
   const drum = selectedDrum(settings);
   const target = drum ? targetFor(settings, drum, head) : null;
   const preset = presetById(settings.presetId);
+  const [history, setHistory] = useState<number[]>([]);
+
+  useEffect(() => setHistory([]), [drum?.id, head]);
+  useEffect(() => {
+    if (hit?.result.mode === 'drum') setHistory((h) => [...h.slice(-5), hit.result.pitch]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hit?.seq]);
 
   useEffect(() => {
     if (!drum || !target) return;
@@ -20,11 +28,16 @@ export function TunerTab({ settings, update, hit, configure, listening }: TabPro
   if (!drum || !target) return <p className="hint">Adicione as peças do seu kit na aba Kit.</p>;
 
   const result = hit?.result.mode === 'drum' ? hit.result : null;
-  const cents = result ? centsBetween(result.pitch, target.hz) : null;
+  const reading = stableReading(history);
+  const cents = reading?.stable ? centsBetween(reading.value, target.hz) : null;
   const tol = settings.tolerance;
 
   let status = listening ? 'Bata no centro da pele' : 'Toque em “Começar a ouvir”';
   let cls = '';
+  if (reading && !reading.stable) {
+    status = history.length < 2 ? 'Bata de novo para confirmar' : 'Leituras diferentes · bata de novo, mesmo lugar e força';
+    cls = 'wait';
+  }
   if (cents !== null) {
     const amount = Math.abs(cents) >= 100
       ? `${(Math.abs(cents) / 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} semitons`
@@ -42,8 +55,8 @@ export function TunerTab({ settings, update, hit, configure, listening }: TabPro
   }
 
   const saveMine = () => {
-    if (!result) return;
-    update({ custom: { ...settings.custom, [customKey(drum, head)]: result.pitch } });
+    if (!reading?.stable) return;
+    update({ custom: { ...settings.custom, [customKey(drum, head)]: reading.value } });
   };
   const resetMine = () => {
     const custom = { ...settings.custom };
@@ -71,8 +84,8 @@ export function TunerTab({ settings, update, hit, configure, listening }: TabPro
       </div>
 
       <div className="readout">
-        <div className="note">{result ? noteName(result.pitch) : '—'}</div>
-        <div className="hz">{result ? fmtHz(result.pitch) : ' '}</div>
+        <div className={`note ${reading && !reading.stable ? 'dim' : ''}`}>{reading ? noteName(reading.value) : '—'}</div>
+        <div className="hz">{reading ? fmtHz(reading.value) : ' '}</div>
         <Gauge cents={cents} tolerance={tol} />
         <div className={`status ${cls}`}>{status}</div>
       </div>
@@ -80,7 +93,7 @@ export function TunerTab({ settings, update, hit, configure, listening }: TabPro
       <Spectrum result={result} target={target.hz} />
       <p className="legend"><i className="dot pitch" /> medido <i className="dot target" /> alvo</p>
 
-      <button className="secondary" disabled={!result} onClick={saveMine}>
+      <button className="secondary" disabled={!reading?.stable} onClick={saveMine}>
         Salvar esta medida como minha afinação
       </button>
 
